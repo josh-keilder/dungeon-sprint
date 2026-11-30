@@ -16,7 +16,7 @@ from game.rules.momentum import top_speed, update_momentum
 from game.rules.roll import (
     advance_roll,
     is_rolling,
-    roll_speed_multiplier,
+    roll_speed,
     try_start_roll,
 )
 
@@ -52,6 +52,8 @@ class Player:
             "direction": pygame.Vector2(),
             "active_timer": new_timer(),
             "cooldown_timer": new_timer(),
+            "launch_speed": 0.0,
+            "exit_speed": 0.0,
         }
         self.invulnerability = new_timer()
         self.heal_cooldown = new_timer()
@@ -90,7 +92,7 @@ class Player:
             self.update_facing(move_direction)
 
         if rules["can_roll"] and self.intent["roll"]:
-            if try_start_roll(self.roll, move_direction):
+            if self.try_roll(move_direction):
                 self.state = "roll"
                 rules = self.states[self.state]
 
@@ -129,6 +131,19 @@ class Player:
         if self.intent["move"].length_squared() > 0:
             return "walk"
         return "idle"
+
+    def try_roll(self, direction):
+        launch_speed = max(
+            self.stats["roll_min_speed"],
+            self.velocity.length() * self.stats["roll_boost"],
+        )
+        if not try_start_roll(self.roll, direction, launch_speed):
+            return False
+
+        # The roll spends momentum; the player leaves it at the new top speed
+        self.momentum *= self.momentum_rules["roll_keep"]
+        self.roll["exit_speed"] = top_speed(self.stats, self.momentum)
+        return True
 
     def draw(self, screen, camera):
         blink_hidden = is_blink_hidden(self.invulnerability, self.blink_interval)
@@ -174,21 +189,21 @@ class Player:
 
     def update_roll(self, dt, walls):
         if is_rolling(self.roll):
-            displacement = (
-                self.roll["direction"]
-                * self.stats["roll_speed"]
-                * roll_speed_multiplier(self.roll)
-                * dt
-            )
-
+            displacement = self.roll["direction"] * roll_speed(self.roll) * dt
             hit_x, hit_y = move_and_collide(self.rect, displacement, walls)
 
+            # Sliding along a wall: the roll keeps only the free direction
             if hit_x:
-                self.velocity.x = 0
+                self.roll["direction"].x = 0
             if hit_y:
-                self.velocity.y = 0
+                self.roll["direction"].y = 0
 
-        advance_roll(self.roll, dt)
+            advance_roll(self.roll, dt)
+            if not is_rolling(self.roll):
+                # Leaving the roll: walk on at the exit speed, with no stop
+                self.velocity = self.roll["direction"] * self.roll["exit_speed"]
+        else:
+            advance_roll(self.roll, dt)
 
     def update_knockback(self, dt, walls):
         self.knockback_velocity = move_knockback(

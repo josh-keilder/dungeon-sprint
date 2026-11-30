@@ -5,7 +5,8 @@ PLAYER_DATA = {
     "base_stats": {
         "defense": 0,
         "health": 25,
-        "roll_speed": 200,  # pixels per second at the start of a roll
+        "roll_boost": 1.5,  # roll launch speed = walking speed x this
+        "roll_min_speed": 120,  # pixels per second: a roll from a stop still dodges
         "max_speed": 70,  # pixels per second, walking pace before momentum
         "sprint_speed": 150,  # pixels per second at full momentum
         "acceleration_rate": 20,
@@ -26,6 +27,7 @@ PLAYER_DATA = {
         "stop_drain": 4.0,  # lost per second while stopped: full to none in 0.25 s
         "slow_drain": 1.0,  # lost per second while slowed, like a hard turn
         "reverse_cost": 0.18,  # lost once on steering over 90° against the motion
+        "roll_keep": 0.5,  # share of momentum kept when a roll starts
     },
     # Inventory
     "inventory_slot_count": 20,
