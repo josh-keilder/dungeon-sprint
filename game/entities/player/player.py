@@ -12,6 +12,7 @@ from engine.graphics.masks import draw_hitbox
 from engine.physics.movement import move_and_collide, move_knockback, steer
 from game.data.palette import GREEN
 from game.rules.consumables import use_small_health_potion
+from game.rules.momentum import top_speed, update_momentum
 from game.rules.roll import (
     advance_roll,
     is_rolling,
@@ -30,6 +31,7 @@ class Player:
         self.knockback_decay_rate = player_data["knockback_decay_rate"]
         self.hurt_duration = player_data["hurt_duration"]
         self.states = player_data["states"]
+        self.momentum_rules = player_data["momentum"]
         inventory_slot_count = player_data["inventory_slot_count"]
         equipment_slot_names = player_data["equipment_slot_names"]
 
@@ -39,6 +41,8 @@ class Player:
         self.velocity = pygame.Vector2()
         self.speed = 0.0  # pixels per second, measured each frame
         self.knockback_velocity = pygame.Vector2()
+        self.momentum = 0.0  # 0 to 1, see game/rules/momentum.py
+        self.reversing = False  # steering against the motion, last frame
 
         # What the player asked for this frame, set by the run from input
         self.intent = {"move": pygame.Vector2(), "roll": False, "heal": False}
@@ -107,6 +111,7 @@ class Player:
         # Speed = how far the player actually moved this frame, after walls
         distance_moved = pygame.Vector2(self.rect.center).distance_to(start_pos)
         self.speed = distance_moved / dt
+        update_momentum(self, dt)
 
         advance_timer(self.invulnerability, dt)
         advance_timer(self.heal_cooldown, dt)
@@ -153,7 +158,7 @@ class Player:
         self.velocity = steer(
             self.velocity,
             direction,
-            self.stats["max_speed"],
+            top_speed(self.stats, self.momentum),
             self.stats["acceleration_rate"],
             self.stats["deceleration_rate"],
             self.stats["grip"],

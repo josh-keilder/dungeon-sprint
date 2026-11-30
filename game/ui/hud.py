@@ -21,7 +21,9 @@ from game.data.constants import (
     SCREEN_WIDTH,
 )
 from game.data.palette import (
+    PALETTE_AZURE,
     PALETTE_BLOOD,
+    PALETTE_ICE,
     PALETTE_SHADOW,
     PALETTE_STEEL,
     PALETTE_TORCH,
@@ -40,6 +42,12 @@ HEALTH_TEXT_GAP = 9
 HEALTH_MAX_SEGMENTS = 5
 HEALTH_SEGMENT_STEPS = (5, 10, 20, 25, 50, 100)
 HEALTH_SEGMENT_GAP_WIDTH = 3
+
+# Momentum panel
+MOMENTUM_PANEL_SIZE = (36, 144)
+MOMENTUM_BAR_OFFSET = (12, 12)
+MOMENTUM_BAR_SIZE = (12, 120)
+MOMENTUM_TEXT_GAP = 6  # between the speed and the top of the panel
 
 # Run timer
 TIMER_PANEL_SIZE = (162, 54)
@@ -95,6 +103,23 @@ class HUD:
             HUD_MARGIN + HEALTH_BAR_OFFSET[0],
             HUD_MARGIN + HEALTH_BAR_OFFSET[1],
             *HEALTH_BAR_SIZE,
+        )
+
+        # Momentum panel
+        self.momentum_panel = make_panel(
+            frame_image, MOMENTUM_PANEL_SIZE, PANEL_CORNER_SIZE
+        )
+        self.momentum_panel_pos = (
+            SCREEN_WIDTH - HUD_MARGIN - MOMENTUM_PANEL_SIZE[0],
+            SCREEN_HEIGHT - HUD_MARGIN - MOMENTUM_PANEL_SIZE[1],
+        )
+        self.momentum_bar_rect = pygame.Rect(
+            self.momentum_panel_pos[0] + MOMENTUM_BAR_OFFSET[0],
+            self.momentum_panel_pos[1] + MOMENTUM_BAR_OFFSET[1],
+            *MOMENTUM_BAR_SIZE,
+        )
+        self.momentum_speed_label = TextLabel(
+            "", font=self.font, outline_color=PALETTE_VOID
         )
 
         # Run timer
@@ -173,6 +198,7 @@ class HUD:
 
     def draw(self, screen, player, run_time, floor_number, prompt):
         self.draw_health(screen, player.health)
+        self.draw_momentum(screen, player)
         self.draw_timer(screen, run_time)
         self.draw_floor(screen, floor_number)
         self.draw_quick_slots(screen, player)
@@ -210,6 +236,29 @@ class HUD:
         )
         text_y = centered_text_y(health_text, bar_rect.centery)
         screen.blit(health_text, (bar_rect.right + HEALTH_TEXT_GAP, text_y))
+
+    def draw_momentum(self, screen, player):
+        # The bar fills bottom-up with momentum, brightest when full; the speed is above
+        screen.blit(self.momentum_panel, self.momentum_panel_pos)
+        bar_rect = self.momentum_bar_rect
+        pygame.draw.rect(screen, PALETTE_SHADOW, bar_rect)
+
+        fill_height = snap_to_grid(int(bar_rect.height * player.momentum))
+        fill_color = PALETTE_ICE if player.momentum >= 1.0 else PALETTE_AZURE
+        pygame.draw.rect(
+            screen,
+            fill_color,
+            (bar_rect.x, bar_rect.bottom - fill_height, bar_rect.width, fill_height),
+        )
+
+        speed_label = self.momentum_speed_label
+        speed_label.update_text(round(player.speed))
+        ink = speed_label.text_surface.get_bounding_rect()
+        speed_label.pos = (
+            centered_text_x(speed_label.text_surface, bar_rect.centerx),
+            self.momentum_panel_pos[1] - MOMENTUM_TEXT_GAP - ink.bottom,
+        )
+        speed_label.draw(screen)
 
     def draw_timer(self, screen, run_time):
         screen.blit(self.timer_panel, (self.timer_panel_x, HUD_MARGIN))
