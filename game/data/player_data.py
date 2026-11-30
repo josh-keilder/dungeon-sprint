@@ -16,8 +16,40 @@ PLAYER_DATA = {
     "blink_interval": 0.1,  # seconds per blink on/off while invulnerable
     "knockback_speed": 160,  # pixels per second, away from the enemy that hit
     "knockback_decay_rate": 16,  # how fast the push slows; distance = speed / decay
+    "hurt_duration": 0.2,  # seconds without allowing other actions
     # Inventory
     "inventory_slot_count": 20,
     # In the order the inventory screen draws them
     "equipment_slot_names": ("head", "chest", "boots", "ability"),
+    # What each state allows, highest priority first; Player picks one state per frame
+    "states": {
+        "hurt": {
+            "can_steer": False,
+            "can_roll": False,
+            "can_heal": False,
+            "can_turn": False,
+            "animation": "idle",  # no hurt art yet
+        },
+        "roll": {
+            "can_steer": False,
+            "can_roll": False,
+            "can_heal": False,
+            "can_turn": False,
+            "animation": "roll",
+        },
+        "walk": {
+            "can_steer": True,
+            "can_roll": True,
+            "can_heal": True,
+            "can_turn": True,
+            "animation": "walk",
+        },
+        "idle": {
+            "can_steer": True,
+            "can_roll": True,
+            "can_heal": True,
+            "can_turn": True,
+            "animation": "idle",
+        },
+    },
 }

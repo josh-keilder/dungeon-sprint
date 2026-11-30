@@ -1,7 +1,7 @@
 import pygame
 
 from engine.core import debug
-from engine.core.timer import advance_timer, new_timer
+from engine.core.timer import advance_timer, is_running, new_timer
 from engine.gameplay.health import new_health, set_max_health
 from engine.gameplay.inventory import new_inventory
 from engine.gameplay.stats import compute_stats
@@ -28,12 +28,14 @@ class Player:
         self.blink_interval = player_data["blink_interval"]
         self.knockback_speed = player_data["knockback_speed"]
         self.knockback_decay_rate = player_data["knockback_decay_rate"]
+        self.hurt_duration = player_data["hurt_duration"]
+        self.states = player_data["states"]
         inventory_slot_count = player_data["inventory_slot_count"]
         equipment_slot_names = player_data["equipment_slot_names"]
 
         # Facing and movement
         self.facing = "down"
-        self.walking = False
+        self.state = "idle"
         self.velocity = pygame.Vector2()
         self.speed = 0.0  # pixels per second, measured each frame
         self.knockback_velocity = pygame.Vector2()
@@ -49,6 +51,7 @@ class Player:
         }
         self.invulnerability = new_timer()
         self.heal_cooldown = new_timer()
+        self.hurt = new_timer()
 
         # Animation and sprite
         self.animation = new_animation(animations, "player_idle_down")
@@ -68,30 +71,36 @@ class Player:
         # Where the player starts this frame, to measure the speed afterwards
         start_pos = pygame.Vector2(self.rect.center)
 
-        move_direction = self.intent["move"]
-        self.walking = move_direction.length_squared() > 0
-        if self.walking and not is_rolling(self.roll):
-            self.update_facing(move_direction)
-
         self.stats = compute_stats(
             self.base_stats, self.inventory["equipment"].values()
         )
-
         if self.health["maximum"] != self.stats["health"]:
             set_max_health(self.health, self.stats["health"])
 
-        # Actions requested this frame
-        if self.intent["roll"]:
-            try_start_roll(self.roll, move_direction)
+        # One state per frame decides what the player may do
+        self.state = self.pick_state()
+        rules = self.states[self.state]
+        move_direction = self.intent["move"]
 
-        if self.intent["heal"]:
+        if rules["can_turn"] and move_direction.length_squared() > 0:
+            self.update_facing(move_direction)
+
+        if rules["can_roll"] and self.intent["roll"]:
+            if try_start_roll(self.roll, move_direction):
+                self.state = "roll"
+                rules = self.states[self.state]
+
+        if rules["can_heal"] and self.intent["heal"]:
             healed = use_small_health_potion(
                 self.health, self.inventory, self.heal_cooldown
             )
             if healed:
                 events.append({"name": "healed"})
 
-        self.update_movement(dt, walls)
+        # A roll moves the player by itself; otherwise steer (or brake, if not allowed)
+        if self.state != "roll":
+            steering = move_direction if rules["can_steer"] else pygame.Vector2()
+            self.update_movement(dt, walls, steering)
         self.update_roll(dt, walls)
         self.update_knockback(dt, walls)
 
@@ -101,9 +110,20 @@ class Player:
 
         advance_timer(self.invulnerability, dt)
         advance_timer(self.heal_cooldown, dt)
+        advance_timer(self.hurt, dt)
 
         self.update_animation()
         self.image = advance_animation(self.animation, dt)
+
+    def pick_state(self):
+        # The highest-priority state that applies this frame
+        if is_running(self.hurt):
+            return "hurt"
+        if is_rolling(self.roll):
+            return "roll"
+        if self.intent["move"].length_squared() > 0:
+            return "walk"
+        return "idle"
 
     def draw(self, screen, camera):
         blink_hidden = is_blink_hidden(self.invulnerability, self.blink_interval)
@@ -129,10 +149,10 @@ class Player:
         elif move_direction.x > 0:
             self.facing = "right"
 
-    def update_movement(self, dt, walls):
+    def update_movement(self, dt, walls, direction):
         self.velocity = steer(
             self.velocity,
-            self.intent["move"],
+            direction,
             self.stats["max_speed"],
             self.stats["acceleration_rate"],
             self.stats["deceleration_rate"],
@@ -171,12 +191,5 @@ class Player:
         )
 
     def update_animation(self):
-        if is_rolling(self.roll):
-            action = "roll"
-        elif self.walking:
-            action = "walk"
-        else:
-            action = "idle"
-
-        animation_name = f"player_{action}_{self.facing}"
-        set_animation(self.animation, animation_name)
+        action = self.states[self.state]["animation"]
+        set_animation(self.animation, f"player_{action}_{self.facing}")

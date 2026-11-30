@@ -72,6 +72,7 @@ def hurt_player(player, enemy, events):
     events.append({"name": "player_hurt", "enemy": enemy})
     take_damage(player.health, enemy.attack_damage)
     start_timer(player.invulnerability, player.invulnerability_duration)
+    start_timer(player.hurt, player.hurt_duration)
 
     push_direction = pygame.Vector2(player.rect.center) - pygame.Vector2(
         enemy.rect.center
