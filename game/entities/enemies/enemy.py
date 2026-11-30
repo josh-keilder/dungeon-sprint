@@ -66,6 +66,7 @@ class Enemy:
         self.animation_prefix = type_data["animation_prefix"]
         self.hit_particles = type_data["hit_particles"]
         self.stagger_duration = type_data["stagger_duration"]
+        self.momentum_drain = type_data["momentum_drain"]
 
         # Position, sprite and animation
         self.animation = new_animation(animations, start_animation)

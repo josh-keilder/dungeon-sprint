@@ -122,29 +122,6 @@ class Player:
         self.update_animation()
         self.image = advance_animation(self.animation, dt)
 
-    def pick_state(self):
-        # The highest-priority state that applies this frame
-        if is_running(self.hurt):
-            return "hurt"
-        if is_rolling(self.roll):
-            return "roll"
-        if self.intent["move"].length_squared() > 0:
-            return "walk"
-        return "idle"
-
-    def try_roll(self, direction):
-        launch_speed = max(
-            self.stats["roll_min_speed"],
-            self.velocity.length() * self.stats["roll_boost"],
-        )
-        if not try_start_roll(self.roll, direction, launch_speed):
-            return False
-
-        # The roll spends momentum; the player leaves it at the new top speed
-        self.momentum *= self.momentum_rules["roll_keep"]
-        self.roll["exit_speed"] = top_speed(self.stats, self.momentum)
-        return True
-
     def draw(self, screen, camera):
         blink_hidden = is_blink_hidden(self.invulnerability, self.blink_interval)
 
@@ -159,6 +136,22 @@ class Player:
         if debug.show_hitboxes:
             draw_hitbox(screen, self.image, self.rect, camera, GREEN)
 
+    def lose_momentum(self, amount):
+        # A loss mid-roll also lowers the speed the roll ends at
+        self.momentum = max(0.0, self.momentum - amount)
+        if is_rolling(self.roll):
+            self.roll["exit_speed"] = top_speed(self.stats, self.momentum)
+
+    def pick_state(self):
+        # The highest-priority state that applies this frame
+        if is_running(self.hurt):
+            return "hurt"
+        if is_rolling(self.roll):
+            return "roll"
+        if self.intent["move"].length_squared() > 0:
+            return "walk"
+        return "idle"
+
     def update_facing(self, move_direction):
         if move_direction.y < 0:
             self.facing = "up"
@@ -168,6 +161,19 @@ class Player:
             self.facing = "left"
         elif move_direction.x > 0:
             self.facing = "right"
+
+    def try_roll(self, direction):
+        launch_speed = max(
+            self.stats["roll_min_speed"],
+            self.velocity.length() * self.stats["roll_boost"],
+        )
+        if not try_start_roll(self.roll, direction, launch_speed):
+            return False
+
+        # The roll spends momentum; the player leaves it at the new top speed
+        self.momentum *= self.momentum_rules["roll_keep"]
+        self.roll["exit_speed"] = top_speed(self.stats, self.momentum)
+        return True
 
     def update_movement(self, dt, walls, direction):
         self.velocity = steer(

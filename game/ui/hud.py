@@ -29,6 +29,7 @@ from game.data.palette import (
     PALETTE_TORCH,
     PALETTE_VOID,
 )
+from game.rules.momentum import top_speed
 
 # Shared by every HUD part
 HUD_FONT_SIZE = 24
@@ -238,7 +239,8 @@ class HUD:
         screen.blit(health_text, (bar_rect.right + HEALTH_TEXT_GAP, text_y))
 
     def draw_momentum(self, screen, player):
-        # The bar fills bottom-up with momentum, brightest when full; the speed is above
+        # The bar fills bottom-up with momentum, brightest when full; above it, the top
+        # speed that momentum gives (it drops when a roll or a hit spends momentum)
         screen.blit(self.momentum_panel, self.momentum_panel_pos)
         bar_rect = self.momentum_bar_rect
         pygame.draw.rect(screen, PALETTE_SHADOW, bar_rect)
@@ -252,7 +254,7 @@ class HUD:
         )
 
         speed_label = self.momentum_speed_label
-        speed_label.update_text(round(player.speed))
+        speed_label.update_text(round(top_speed(player.stats, player.momentum)))
         ink = speed_label.text_surface.get_bounding_rect()
         speed_label.pos = (
             centered_text_x(speed_label.text_surface, bar_rect.centerx),

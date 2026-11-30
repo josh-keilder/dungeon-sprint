@@ -18,6 +18,10 @@ def resolve_combat(player, enemies, events):
     for enemy in find_player_contacts(player, living_enemies):
         if resolve_contact(player, enemy, events):
             events.append({"name": "roll_hit", "enemy": enemy})
+            # A hit that doesn't kill costs momentum; a killing blow is free, so
+            # clearing a pack at speed keeps the speed
+            if not is_dead(enemy.health):
+                player.lose_momentum(enemy.momentum_drain)
 
         if is_dead(enemy.health):
             enemy.start_dying()
@@ -73,6 +77,7 @@ def hurt_player(player, enemy, events):
     take_damage(player.health, enemy.attack_damage)
     start_timer(player.invulnerability, player.invulnerability_duration)
     start_timer(player.hurt, player.hurt_duration)
+    player.lose_momentum(player.momentum * (1 - player.momentum_rules["hurt_keep"]))
 
     push_direction = pygame.Vector2(player.rect.center) - pygame.Vector2(
         enemy.rect.center

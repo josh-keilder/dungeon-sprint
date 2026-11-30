@@ -28,6 +28,7 @@ PLAYER_DATA = {
         "slow_drain": 1.0,  # lost per second while slowed, like a hard turn
         "reverse_cost": 0.18,  # lost once on steering over 90° against the motion
         "roll_keep": 0.5,  # share of momentum kept when a roll starts
+        "hurt_keep": 0.5,  # share of momentum kept when the player is hurt
     },
     # Inventory
     "inventory_slot_count": 20,

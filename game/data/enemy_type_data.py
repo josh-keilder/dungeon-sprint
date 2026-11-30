@@ -27,6 +27,7 @@ ENEMY_TYPES = {
         "attack": None,  # Skull: hurts on touch instead
         "hit_particles": SKULL_SPARKS,
         "stagger_duration": 0.0,  # its knockback is long enough on its own
+        "momentum_drain": 0.2,  # player momentum a non-lethal roll hit costs
     },
     "Skeleton": {
         "max_health": 100,
@@ -54,5 +55,6 @@ ENEMY_TYPES = {
         },
         "hit_particles": BONE_CHIPS,
         "stagger_duration": 0.75,  # seconds without walking or swinging after a hit
+        "momentum_drain": 0.35,  # heavier than a Skull: a hit slows you more
     },
 }
