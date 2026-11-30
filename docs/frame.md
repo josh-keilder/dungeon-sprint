@@ -30,21 +30,22 @@ First of all, `feedback.update(dt)` advances the camera shake and the hurt vigne
 The game keeps running while the inventory is open. It is an overlay, not a pause, so managing items costs time and the world can still hurt you. `INVENTORY_PAUSES_GAME` (`False`, in `run.py`) makes this a one-word change: right after the inventory input (opening, closing and clicking), `Run.update` returns early when the inventory is open and the constant is `True`, which would stop the player, enemies, contacts and camera while the inventory stays usable. The check sits after `run_time += dt`, so the run timer would keep counting even while paused.
 
 **3. Player update** (`Player.update`):
-1. Sets `walking` and updates `facing` from the move direction. Facing doesn't change mid-roll. Vertical input wins over horizontal for facing.
-2. Recomputes `stats` from `base_stats` plus equipment bonuses, every frame, so equipping takes effect immediately. If the health stat changed, `set_max_health` updates the maximum and clamps current health.
-3. `roll` intent → `try_start_roll`. A roll needs a move direction, can't start during another roll (`is_rolling`), and can't start while `cooldown_timer` is running. Starting one starts both `active_timer` and `cooldown_timer`.
-4. `heal` intent → `use_small_health_potion`. Heals `SMALL_HEALTH_POTION_VALUE` (10 of the 25 max), removes one potion and starts the heal cooldown, unless the cooldown is still running, health is already full or there is no potion. It returns whether a potion was used, and only then does the player add a `healed` event; `Feedback` plays the `heal` sound for it (step 5). The rule only decides; how it sounds lives elsewhere.
-5. `update_movement`: `steer` computes the new velocity from the move direction and the `max_speed`, `acceleration_rate`, `deceleration_rate` and `grip` stats, then `move_and_collide` moves the rect against the walls the run passed in, `floor.player_walls(player)`: the solid tiles, plus solid enemies while walking (step 5). Hitting a wall zeros velocity on that axis.
-6. `update_roll`: while rolling, the player is also moved by `roll_speed` in the roll direction (on top of normal movement), scaled by `roll_speed_multiplier` so the push fades out at the end of the roll (see below), then `advance_roll` counts down `active_timer` and `cooldown_timer`.
-   Then the player's `speed` is measured. At the very start of `update`, the player's center is copied into `start_pos`, before anything moves. After `update_movement` and `update_roll`, the distance from `start_pos` to the new center, divided by `dt`, gives the actual speed in pixels per second. Because it is measured rather than calculated, it includes walls: rolling into a wall gives a low speed.
+1. Recomputes `stats` from `base_stats` plus equipment bonuses, every frame, so equipping takes effect immediately. If the health stat changed, `set_max_health` updates the maximum and clamps current health.
+2. **Picks one state** with `pick_state`, highest priority first: `hurt` while the hurt timer runs, `roll` while rolling, `walk` with a move direction, else `idle`. `rules = states[state]` (from `PLAYER_DATA`, see [Data formats](data-formats.md)) then decides everything the player may do this frame, so there's one place to look instead of `is_rolling` checks scattered through the code.
+3. Turns (`update_facing`) if the state allows it and there's a move direction. Vertical input wins over horizontal. It runs **before** a roll can start, so a roll started this frame already faces its own direction.
+4. `roll` intent → `try_roll`, if the state allows it. A roll needs a move direction and can't start while `cooldown_timer` runs (the roll plus `ROLL_RECOVERY`, 0.3 s). Starting one sets the launch speed, spends momentum, and works out the exit speed (see "How the roll converts speed" below); the state becomes `roll` at once.
+5. `heal` intent → `use_small_health_potion`, if the state allows it (not mid-roll, not hurt). Heals `SMALL_HEALTH_POTION_VALUE` (10 of the 25 max), removes one potion and starts the heal cooldown, unless the cooldown is still running, health is already full or there is no potion. It returns whether a potion was used, and only then does the player add a `healed` event; `Feedback` plays the `heal` sound for it (step 5). The rule only decides; how it sounds lives elsewhere.
+6. **Moves.** Not rolling: `update_movement` steers toward the move direction at the current **top speed** (`top_speed(stats, momentum)`, see "Momentum" below) with the `acceleration_rate`, `deceleration_rate` and `grip` stats, then `move_and_collide` moves the rect against the walls the run passed in, `floor.player_walls(player)`: the solid tiles, plus solid enemies while walking (step 5). Hitting a wall zeros velocity on that axis. A state that can't steer (`hurt`) steers toward nothing, which brakes. Rolling: the walking velocity is left alone and `update_roll` moves the player instead (below). Then `update_knockback` applies any knockback.
+   Then the player's `speed` is measured. At the very start of `update`, the player's center is copied into `start_pos`, before anything moves. After moving, the distance from `start_pos` to the new center, divided by `dt`, gives the actual speed in pixels per second. Because it is measured rather than calculated, it includes walls: rolling into a wall gives a low speed.
 
    ```
    speed = distance moved this frame  ÷  dt
            └────── pixels ───────┘     └ seconds ┘   →  pixels per second
    ```
 
-7. `advance_timer` counts down the invulnerability timer, then the heal cooldown.
-8. Picks the animation `player_{idle|walk|roll}_{direction}` and advances it.
+7. `update_momentum` updates the momentum from that speed (below).
+8. `advance_timer` counts down the invulnerability timer, the heal cooldown and the hurt timer.
+9. Picks the animation `player_{animation}_{facing}`, the state's `animation` (`idle`, `walk` or `roll`), and advances it.
 
 There's no separate position to sync afterwards: the player's position **is** its rect, and everything that needs it (contacts, enemy targeting) reads `rect.topleft` or `rect.center` directly, so it can never be stale mid-frame.
 
@@ -98,7 +99,47 @@ new velocity    = velocity + (target velocity − velocity) × fraction
   total distance travelled ≈ starting speed ÷ rate
   ```
 
-**How the roll eases out.** The roll push isn't constant. `roll_speed_multiplier(roll)` (`game/rules/roll.py`) scales it, holding at 1.0 for most of the roll and then fading to 0.0 just as the roll ends, so the player slides back into walking speed instead of dropping to it in one frame.
+**Momentum** (`game/rules/momentum.py`, the rules in `PLAYER_DATA["momentum"]`). Momentum, 0 to 1, is what the player manages: it's built by moving at full pace and raises the top speed from walking pace toward sprinting pace. Instead of detecting stops, turns and walls separately, it **follows how fast the player actually moves**, since the movement code already slows the player in all three:
+
+```
+top speed = max_speed + momentum × (sprint_speed − max_speed)                    70 → 150
+pace      = measured speed ÷ top speed
+
+reversing (steering over 90° against the motion)   − reverse_cost (0.18) once, then held until it's over
+pace ≥ keep_pace (0.9) while walking               + dt ÷ fill_time (1.5)     empty to full in 1.5 s
+speed < stopped_fraction (0.5) × max_speed         − stop_drain (4.0) × dt     full to empty in 0.25 s
+otherwise (slowed, like a hard turn)               − slow_drain (1.0) × dt
+held (no change) in a state without tracks_momentum: roll and hurt
+```
+
+Measured: a 90° turn costs about 0.10, a 135° turn 0.28, a full reversal about a third (the one-time 0.18 plus the slowdown after it), and zigzagging empties the bar. A reversal is a one-time cost rather than a faster drain because grip flips the velocity in about 0.05 s: a drain would cost a different amount whenever grip or speed changed. `player.reversing` remembers last frame's answer, so the cost is charged once, when a reversal starts.
+
+**What spends momentum:**
+
+```
+a roll starts              momentum × roll_keep (0.5)
+a roll hit that doesn't kill   momentum − the enemy's momentum_drain      Skull 0.2, Skeleton 0.35
+a killing blow             nothing, so clearing a pack at speed keeps the speed
+getting hurt               momentum × hurt_keep (0.5)
+```
+
+Losses go through `player.lose_momentum(amount)`, which also lowers the roll's exit speed when it happens mid-roll, so the player never leaves a roll faster than its momentum allows. The HUD shows momentum as the bar in the bottom-right corner and the top speed above it.
+
+**How the roll converts speed.** The roll doesn't add a fixed push: it converts the player's speed.
+
+```
+launch speed = max(roll_min_speed, walking speed × roll_boost)          (120, × 1.5)
+on starting    momentum × roll_keep (0.5)
+exit speed   = top speed at the new momentum
+
+during the roll   speed = exit + (launch − exit) × multiplier            eases from launch to exit
+when it ends      walking velocity = roll direction × exit speed         no stop and restart
+
+from a walk (70, no momentum)    launch 120 → exit 70     damage ≈ 18
+from a sprint (150, full)        launch 225 → exit 110    damage ≈ 34
+```
+
+`roll_speed(roll)` (`game/rules/roll.py`) is that middle line. The multiplier holds at 1.0 for most of the roll and falls to 0.0 as it ends:
 
 ```
 multiplier
@@ -115,19 +156,13 @@ multiplier
 - **Progress.** `active_timer` counts down from `ROLL_DURATION` (0.4) to 0, so the fraction of the roll done is `1 - fraction_left(active_timer)`: 0.0 at the start, 1.0 at the end. `fraction_left` divides by the duration the timer was started with, and `time_left` inside it clamps at 0, because a timer that has counted below zero would otherwise give progress above 1.0 and a negative multiplier.
 
   ```
-  progress = 1 − fraction_left(active_timer)                    (0.0 at the start → 1.0 at the end)
-  ```
-
-- **The fade.** Before `ROLL_EASE_OUT_START` the multiplier is 1.0. After it, it is `(1 - progress) / (1 - ROLL_EASE_OUT_START)`, a straight line from 1.0 at progress 0.7 to 0.0 at progress 1.0. With a 0.4 s roll, the fade covers the last 0.12 s.
-
-  ```
+  progress   = 1 − fraction_left(active_timer)                  (0.0 at the start → 1.0 at the end)
   multiplier = 1.0                                          while progress < ROLL_EASE_OUT_START
              = (1 − progress) ÷ (1 − ROLL_EASE_OUT_START)    after it  (1.0 → 0.0)
-
-  roll push  = roll direction × roll_speed × multiplier
   ```
 
-- **Measured example.** Rolling from full walking speed, the player's `speed` sampled every 0.05 s is `270, 270, 270, 270, 270, 244, 160, 77`, then 70 on the first frame after the roll.
+- **Walls.** A roll that hits a wall keeps only the free direction (that axis of `roll["direction"]` becomes 0), so it slides along the wall, and leaves in that direction.
+- **Leaving.** Speed never changes more than about 4 px/s between frames across the end of a roll: it eases straight into the walking speed it leaves at.
 
 **How `move_and_collide` works.** It moves on X, pushes the rect out of the first wall it overlaps, then does the same on Y. Doing the axes separately lets you slide along walls. It returns `(hit_x, hit_y)`. `walls` is a list of plain rects, and each axis is one `rect.collidelist(walls)` call, which checks the whole list in C and returns the index of the first rect hit, or `-1`. `has_line_of_sight` and `separate_enemies` take the same rect list.
 
@@ -197,7 +232,7 @@ size on screen        = ceil(start size × (1 − age ÷ lifetime)), at least 1
 **5. The floor's frame: contact and combat** (`resolve_combat(player, enemies, events)` in `game/rules/combat.py`). `find_player_contacts` checks enemies within 100 pixels and keeps those whose masks actually overlap the player (pixel-perfect, not rectangle). For each contact, `resolve_contact`:
 - **only while the player is rolling**, deals `round(player.speed * ROLL_DAMAGE_PER_SPEED)` to the enemy, shoves it, and starts the enemy's own invulnerability window for `enemy.invulnerability_duration`, unless the enemy is already invulnerable. Rolling is the player's only attack: walking into an enemy doesn't hurt it.
 - **interrupts a swing**: a roll hit on an enemy with an `attack` calls `interrupt_swing(enemy)`, which cancels a swing still in its wind-up (not once it's striking or has landed) and starts the attack cooldown, so rolling into a winding-up Skeleton stops the blow,
-- **only for types with `touch_damage`** (the Skull), hurts the player with `hurt_player(player, enemy, events)`: a `player_hurt` event, the enemy's `attack_damage`, the player's invulnerability window, and a knockback away from the enemy (its `knockback_speed`, 160 px/s), unless the player is already invulnerable or is rolling. The Skeleton only hurts with its swing,
+- **only for types with `touch_damage`** (the Skull), hurts the player with `hurt_player(player, enemy, events)`: a `player_hurt` event, the enemy's `attack_damage`, the player's invulnerability window, the 0.2 s `hurt` state (no steering, rolling, healing or turning), half the player's momentum (`hurt_keep`), and a knockback away from the enemy (its `knockback_speed`, 160 px/s), unless the player is already invulnerable or is rolling. The Skeleton only hurts with its swing,
 - always starts the enemy's flee (2 s) then return (3 s) timers, even when both hits were skipped, so an enemy can't stay on top of the player.
 
 An enemy whose health reaches 0 calls `start_dying()`: it stops moving, attacking and blocking, and plays its death animation. Once `is_done_dying()`, `remove_dead_enemies` rolls its `loot_table` with `roll_loot`, spawns the drops at its center with `spawn_loot`, then removes it from `enemies`. The drops are spawned before the removal, while the enemy and its position still exist.
@@ -247,7 +282,7 @@ roll damage = round(player.speed  ×  ROLL_DAMAGE_PER_SPEED)
                       roll speed
 ```
 
-`ROLL_DAMAGE_PER_SPEED` is 0.15, so a roll at about 204 pixels per second deals 31, and a 100 health enemy takes about 3 rolls. Because damage comes from measured speed and the roll push fades out, a hit near the end of a roll does less damage than one early in it, which rewards rolling *into* enemies. Because an enemy's invulnerability (1 s) lasts longer than a roll (0.4 s), each enemy can be hit at most once per roll, but different enemies each have their own window, so rolling through a group hits them all. `resolve_contact` returns `True` when the enemy was hit, and `resolve_combat` then adds a `roll_hit` event for that enemy.
+`ROLL_DAMAGE_PER_SPEED` is 0.15, so a roll from a walk (launching at 120) deals about 18 and a 100 health enemy takes 6 rolls, while a roll from a full sprint (225) deals about 34 and takes 3: building momentum before a fight pays. Because damage comes from measured speed and the roll eases to its exit speed, a hit near the end of a roll does less damage than one early in it, which rewards rolling *into* enemies. Because an enemy's invulnerability (1 s) lasts longer than a roll (0.4 s), each enemy can be hit at most once per roll, but different enemies each have their own window, so rolling through a group hits them all. `resolve_contact` returns `True` when the enemy was hit, and `resolve_combat` then adds a `roll_hit` event for that enemy and, unless the hit killed it, takes the enemy's `momentum_drain` from the player (`player.lose_momentum`). A killing blow is free, so chaining through a pack keeps the speed. ("Kills refund the drain" is written as "a killing blow costs nothing": the same, but it can't over-refund when the player's momentum was below the drain.)
 
 **Events: what happened this frame.** Game logic never plays a sound or bursts a particle itself; it records what happened, and one class decides how that looks and sounds. `update_world` makes an empty list each frame and passes it down, the same way `walls` is passed:
 

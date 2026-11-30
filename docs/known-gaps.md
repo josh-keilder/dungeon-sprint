@@ -2,14 +2,13 @@
 
 **Combat:**
 - Death fades the player's body out as a stand-in until real character art and a death animation exist.
-- A per-enemy speed drain on contact (set in `ENEMY_TYPES`) is planned.
 - `KNOCKBACK_PER_SPEED` could move into the player's `base_stats` if gear should ever boost knockback, so `compute_stats` picks up the bonus.
 - The `defense` stat exists but isn't used yet.
-- A Skeleton starts a swing by distance, but the strike box only reaches left or right, so a player standing straight above or below it can make it swing at nothing. Fine for now; a vertical strike (or only swinging when the player is level with it) is a possible follow-up.
 - Skulls aren't solid, so several can overlap each other.
-- Solid enemies can pin a walking player against a wall; rolling through them is the way out, and is on its cooldown sometimes. Part of the design, to judge in the tuning pass.
-- Enemy hits have no particles yet (bone chips for Skeletons, sparks for Skulls; in the backlog).
-- With the current stats, roll speed only varies between about 200 and 270 pixels per second, so roll damage varies only a little until movement tuning and gear change it.
+- Solid enemies can pin a walking player against a wall; rolling through them is the way out, and is in its recovery sometimes. Part of the design, to judge in the tuning pass.
+- The `hurt` state shows the idle animation: the player has no hurt art yet.
+- Every momentum number (fill time, drains, the reversal cost, `roll_keep`, `hurt_keep`, each enemy's `momentum_drain`) is first-pass, to tune in play.
+- Blue potions have no job yet: stamina was dropped as the roll's cost. The current idea is a temporary effect that slows momentum's drain (GDD question 14).
 
 **Movement:**
 - All movement values are first-pass numbers. They will be tuned once the basic gameplay features are in and levels are being built, with feedback from playtesters.

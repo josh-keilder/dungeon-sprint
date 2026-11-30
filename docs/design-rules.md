@@ -24,7 +24,7 @@ main.py   Dungeon Sprint's setup: the theme, the window, the screens, then the e
 | Dict | Created by | Used by |
 | --- | --- | --- |
 | `health` | `engine.gameplay.health.new_health` | `health`, `combat`, `consumables`, `health_bar` |
-| `roll` | inline in `Player.__init__` (holds `direction` and two timers from `new_timer`) | `game.rules.roll`, `combat`, `Player` |
+| `roll` | inline in `Player.__init__` (holds `direction`, `launch_speed`, `exit_speed` and two timers from `new_timer`) | `game.rules.roll`, `Player` |
 | `swing` | `game.rules.swing.new_swing` (Enemy) | `swing`, `combat`, `Enemy` |
 | `invulnerability`, `stagger` | `engine.core.timer.new_timer` (Player and Enemy) | `timer`, `combat`, the `draw` methods |
 | `heal_cooldown` | `engine.core.timer.new_timer` (Player) | `timer`, `consumables` |

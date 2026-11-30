@@ -35,7 +35,9 @@
 
 **A new sound or effect for something that happens.** Add an `events.append({"name": "...", ...})` where it happens, with whatever the effect needs (an enemy, a position), and a branch for that name in `Feedback.handle` (`game/ui/feedback.py`) that plays the sound or bursts the particles. The logic stays free of sound and particle code.
 
-**Player stats or values.** Edit `PLAYER_DATA` in `game/data/player_data.py`; nothing in `Player` needs to change.
+**Player stats or values.** Edit `PLAYER_DATA` in `game/data/player_data.py`, including the momentum rules; nothing in `Player` needs to change.
+
+**A new player state** (a stun, an ability). Add a row to `PLAYER_DATA["states"]` at its place in the priority order, with its `can_steer`, `can_roll`, `can_heal`, `can_turn`, `animation` and `tracks_momentum`, and a check for it in `Player.pick_state`, in the same order. Everything the state blocks or allows then follows from the table.
 
 **A new engine module.** Put it in the `engine/` folder for its topic, and give it no imports from `game`, `main` or `tools`: anything game-specific comes in as an argument, as data, or through the theme. The pre-commit hook rejects the commit otherwise.
 

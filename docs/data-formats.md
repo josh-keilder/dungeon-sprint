@@ -4,23 +4,47 @@
 
 **`light_blockers`** (`floor.light_blockers`): `((columns, rows), bytes)`, one byte per map tile, row by row (`row × columns + column`), 1 where light can't pass (a wall or closed door), else 0. Floor 1: 72×51 tiles, 2574 blockers (2570 walls and 4 door tiles).
 
-**`PLAYER_DATA`** (`game/data/player_data.py`), read once by `Player.__init__` the way `ENEMY_TYPES` is read by `Enemy`; the keys that mean the same thing have the same names in both. Besides `base_stats` (below) it holds `invulnerability_duration` (1.0 s of i-frames after a hit), `blink_interval` (0.1 s per blink on and off while invulnerable), `knockback_speed` (160 px/s away from the enemy that hit), `knockback_decay_rate` (16; the slide is about speed ÷ decay = 10 px), `inventory_slot_count` (20) and `equipment_slot_names` (`head`, `chest`, `boots`, `ability`, in the order the inventory screen draws them). `Player` copies `base_stats` with `dict(...)`, so nothing a player does can change the shared data.
+**`PLAYER_DATA`** (`game/data/player_data.py`), read once by `Player.__init__` the way `ENEMY_TYPES` is read by `Enemy`; the keys that mean the same thing have the same names in both. Besides `base_stats` (below) it holds `invulnerability_duration` (1.0 s of i-frames after a hit), `blink_interval` (0.1 s per blink on and off while invulnerable), `knockback_speed` (160 px/s away from the enemy that hit), `knockback_decay_rate` (16; the slide is about speed ÷ decay = 10 px), `hurt_duration` (0.2 s of the `hurt` state), the `momentum` rules and the `states` table (both below), `inventory_slot_count` (20) and `equipment_slot_names` (`head`, `chest`, `boots`, `ability`, in the order the inventory screen draws them). `Player` copies `base_stats` with `dict(...)`, so nothing a player does can change the shared data.
 
 **Player `base_stats`** (`PLAYER_DATA["base_stats"]`). These are the values before equipment:
 
 | Stat | Value | Used for |
 | --- | --- | --- |
 | `defense` | 0 | Not used yet |
-| `max_speed` | 70 | Target speed in `steer` (pixels/second) |
+| `max_speed` | 70 | Walking pace with no momentum (pixels/second) |
+| `sprint_speed` | 150 | Top speed at full momentum (pixels/second) |
 | `health` | 25 | Max health (kept low for now while values are being worked out) |
-| `roll_speed` | 200 | Extra speed during a roll |
-| `acceleration_rate` | 20 | How fast the player reaches `max_speed` while holding a direction (95 % in about 0.15 s) |
+| `roll_boost` | 1.5 | A roll launches at walking speed × this |
+| `roll_min_speed` | 120 | The slowest a roll launches, so a roll from a standstill still dodges |
+| `acceleration_rate` | 20 | How fast the player reaches its top speed while holding a direction (95 % in about 0.15 s) |
 | `deceleration_rate` | 60 | How fast the player stops with no input (to a full stop in about 0.07 s) |
 | `grip` | 50 | How fast sideways and reversing velocity is removed (sideways drift gone in about 0.09 s) |
 
-Roll timing is in `game/rules/roll.py`: `ROLL_DURATION` 0.4 s, `ROLL_COOLDOWN` 1.0 s (the cooldown starts when the roll starts), and `ROLL_EASE_OUT_START` 0.7 (the push starts fading after 70 % of the roll).
+Roll timing is in `game/rules/roll.py`: `ROLL_DURATION` 0.4 s, `ROLL_RECOVERY` 0.3 s (after a roll ends, before the next can start; the cooldown timer covers both, so rolls can never chain back to back, which would make the player untouchable), and `ROLL_EASE_OUT_START` 0.7 (the roll eases to its exit speed after 70 % of it).
 
-**`roll` dict** (player): `{"direction", "active_timer", "cooldown_timer"}`. `direction` is the move direction copied when the roll started. `active_timer` holds the seconds left in the current roll, and `cooldown_timer` the seconds before the next roll can start. Both are timers from `new_timer()`. There is no separate "active" flag: `is_rolling(roll)` is true while `active_timer` is running, and all code asks it that way.
+**`momentum`** (`PLAYER_DATA["momentum"]`), the rules in `game/rules/momentum.py` ([One frame](frame.md), step 3):
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `fill_time` | 1.5 | Seconds at full pace from no momentum to full |
+| `keep_pace` | 0.9 | Share of the top speed to keep for momentum to build |
+| `stopped_fraction` | 0.5 | Below this share of walking speed counts as stopped |
+| `stop_drain` | 4.0 | Lost per second while stopped: full to none in 0.25 s |
+| `slow_drain` | 1.0 | Lost per second while slowed, like a hard turn |
+| `reverse_cost` | 0.18 | Lost once when steering more than 90° against the motion; with the slowdown after it, a reversal costs about a third of the bar |
+| `roll_keep` | 0.5 | Share kept when a roll starts |
+| `hurt_keep` | 0.5 | Share kept when the player is hurt |
+
+**`states`** (`PLAYER_DATA["states"]`): what each player state allows, **highest priority first** (Python keeps a dict's keys in the order they're written, so the order is the priority). Each state has `can_steer`, `can_roll`, `can_heal`, `can_turn`, `animation` (the middle part of the animation name) and `tracks_momentum` (whether momentum changes in it, or is held):
+
+| State | When | Steer | Roll | Heal | Turn | Animation | Momentum |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `hurt` | the 0.2 s after a hit | brakes | no | no | no | `idle` (no hurt art yet) | held |
+| `roll` | while the roll timer runs | no (the roll moves you) | no | no | no | `roll` | held |
+| `walk` | moving | yes | yes | yes | yes | `walk` | tracked |
+| `idle` | not moving | yes | yes | yes | yes | `idle` | tracked |
+
+**`roll` dict** (player): `{"direction", "active_timer", "cooldown_timer", "launch_speed", "exit_speed"}`. `direction` is the move direction copied when the roll started (an axis is zeroed when the roll slides along a wall). `launch_speed` is the speed the roll starts at, and `exit_speed` the speed it eases to and leaves at (lowered if a hit drains momentum mid-roll). `active_timer` holds the seconds left in the current roll, and `cooldown_timer` the seconds before the next roll can start. Both are timers from `new_timer()`. There is no separate "active" flag: `is_rolling(roll)` is true while `active_timer` is running, and all code asks it that way.
 
 **Timers** (`engine/core/timer.py`). Every countdown in the game is a `{"time_left": seconds, "duration": seconds}` dict made with `new_timer()`, including the enemies' flee and return countdowns. `start_timer(timer, duration)` sets both, so the timer remembers how long it was started for and `fraction_left(timer)` and `time_elapsed(timer)` need nothing else, `advance_timer(timer, dt)` subtracts `dt` each frame, and `is_running(timer)` is true while it is `> 0`. `time_left(timer)` returns the seconds left, never below 0, for code that needs the number itself, such as the roll ease-out and the player's blink. The value keeps counting below 0, which is harmless because every check goes through `is_running` or `time_left`. Only `timer.py` reads the `"time_left"` key directly, so the key could change again without touching anything else (it was renamed from `"timer"`, since a timer with a "timer" key read oddly and `time_left()` already returns it). The roll's `active_timer` and `cooldown_timer` are timers too. The one exception is animation, which is a different kind of timer that counts *up* to advance frames.
 
@@ -51,6 +75,7 @@ Roll timing is in `game/rules/roll.py`: `ROLL_DURATION` 0.4 s, `ROLL_COOLDOWN` 1
     "attack": None,                # no swing
     "hit_particles": SKULL_SPARKS, # burst along the knockback when a roll hits it
     "stagger_duration": 0.0,       # its knockback is long enough on its own
+    "momentum_drain": 0.2,         # player momentum a non-lethal roll hit costs
 },
 "Skeleton": {
     "max_health": 100,
@@ -78,6 +103,7 @@ Roll timing is in `game/rules/roll.py`: `ROLL_DURATION` 0.4 s, `ROLL_COOLDOWN` 1
     },
     "hit_particles": BONE_CHIPS,
     "stagger_duration": 0.75,      # s without walking or swinging after a hit
+    "momentum_drain": 0.35,        # heavier than a Skull: a hit slows you more
 },
 ```
 
@@ -87,6 +113,7 @@ Roll timing is in `game/rules/roll.py`: `ROLL_DURATION` 0.4 s, `ROLL_COOLDOWN` 1
 - **`blink_interval`** `None` turns the hit blink off, for types whose hurt animation already shows the hit.
 - **`attack`** `None` means no swing; a dict turns on the telegraphed swing ([One frame](frame.md), step 4). Its swing only reaches sideways, so the enemy walks to a spot `line_up_gap` beside the player and only swings when the player is within `level_tolerance` of its height.
 - **`hit_particles`** is a particle preset (below) burst when a roll hits it.
+- **`momentum_drain`** is how much of the player's momentum a roll hit that **doesn't kill** costs; a killing blow costs nothing.
 - **`stagger_duration`** is how long it stands still after a roll hit, at least as long as its knockback lasts. 0 means only the knockback.
 
 **Particle presets** (`game/data/particle_presets.py`), handed to the engine's `emit_burst`. Ranges are `(lowest, highest)`, picked at random per particle:
